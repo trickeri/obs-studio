@@ -127,7 +127,24 @@
            </size>
           </property>
           <property name="text">
-           <string>Basic.Main.StartRecording</string>
+           <string>Basic.Main.RecordStream</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="streamFolderButton">
+          <property name="toolTip">
+           <string>Basic.Main.RecordFolder</string>
+          </property>
+          <property name="accessibleName">
+           <string>Basic.Main.RecordFolder</string>
+          </property>
+          <property name="icon">
+           <iconset resource="obs.qrc">
+            <normaloff>:/res/images/dots-vert.svg</normaloff>:/res/images/dots-vert.svg</iconset>
+          </property>
+          <property name="class" stdset="0">
+           <string>icon-dots-vert</string>
           </property>
          </widget>
         </item>
@@ -154,6 +171,55 @@
           </property>
           <property name="class" stdset="0">
            <string>icon-media-pause</string>
+          </property>
+         </widget>
+        </item>
+       </layout>
+      </item>
+      <item>
+       <layout class="QHBoxLayout" name="clipRecordingLayout">
+        <property name="spacing">
+         <number>2</number>
+        </property>
+        <property name="leftMargin">
+         <number>0</number>
+        </property>
+        <property name="topMargin">
+         <number>0</number>
+        </property>
+        <property name="rightMargin">
+         <number>0</number>
+        </property>
+        <property name="bottomMargin">
+         <number>0</number>
+        </property>
+        <item>
+         <widget class="QPushButton" name="clipRecordButton">
+          <property name="sizePolicy">
+           <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+            <horstretch>0</horstretch>
+            <verstretch>0</verstretch>
+           </sizepolicy>
+          </property>
+          <property name="text">
+           <string>Basic.Main.RecordClip</string>
+          </property>
+         </widget>
+        </item>
+        <item>
+         <widget class="QPushButton" name="clipFolderButton">
+          <property name="toolTip">
+           <string>Basic.Main.RecordFolder</string>
+          </property>
+          <property name="accessibleName">
+           <string>Basic.Main.RecordFolder</string>
+          </property>
+          <property name="icon">
+           <iconset resource="obs.qrc">
+            <normaloff>:/res/images/dots-vert.svg</normaloff>:/res/images/dots-vert.svg</iconset>
+          </property>
+          <property name="class" stdset="0">
+           <string>icon-dots-vert</string>
           </property>
          </widget>
         </item>

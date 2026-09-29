@@ -2,6 +2,10 @@
 #include "OBSBasic.hpp"
 #include "qt-wrappers.hpp"
 
+#include <QDesktopServices>
+#include <QFileDialog>
+#include <QUrl>
+
 #include "moc_OBSBasicControls.cpp"
 
 OBSBasicControls::OBSBasicControls(OBSBasic *main) : QFrame(nullptr), ui(new Ui::OBSBasicControls)
@@ -26,6 +30,9 @@ OBSBasicControls::OBSBasicControls(OBSBasic *main) : QFrame(nullptr), ui(new Ui:
 		Qt::DirectConnection);
 	connect(
 		ui->pauseRecordButton, &QPushButton::clicked, this, [this]() { emit this->PauseRecordButtonClicked(); },
+		Qt::DirectConnection);
+	connect(
+		ui->clipRecordButton, &QPushButton::clicked, this, [this]() { emit this->RecordClipButtonClicked(); },
 		Qt::DirectConnection);
 	connect(
 		ui->replayBufferButton, &QPushButton::clicked, this,
@@ -56,6 +63,9 @@ OBSBasicControls::OBSBasicControls(OBSBasic *main) : QFrame(nullptr), ui(new Ui:
 	connect(
 		forceStopStreamAction, &QAction::triggered, this,
 		[this]() { emit this->ForceStopStreamMenuActionClicked(); }, Qt::DirectConnection);
+
+	SetupRecordFolderButton(ui->streamFolderButton, false);
+	SetupRecordFolderButton(ui->clipFolderButton, true);
 
 	/* Set up default visibility */
 	ui->broadcastButton->setVisible(false);
@@ -177,10 +187,68 @@ void OBSBasicControls::BroadcastStreamStarted(bool autoStop)
 	ui->broadcastButton->style()->polish(ui->broadcastButton);
 }
 
+void OBSBasicControls::SetupRecordFolderButton(QPushButton *button, bool clip)
+{
+	QMenu *menu = new QMenu(button);
+
+	connect(menu->addAction(QTStr("Basic.Main.RecordFolder.Change")), &QAction::triggered, this,
+		[this, button, clip]() {
+			OBSBasic *main = OBSBasic::Get();
+			QString dir = QFileDialog::getExistingDirectory(this, QTStr("Basic.Main.RecordFolder.Choose"),
+									main->GetRecordFolder(clip),
+									QFileDialog::ShowDirsOnly);
+			if (dir.isEmpty())
+				return;
+
+			main->SetRecordFolder(clip, dir);
+			UpdateRecordFolderToolTip(button, clip);
+		});
+	connect(menu->addAction(QTStr("Basic.Main.RecordFolder.Open")), &QAction::triggered, this, [clip]() {
+		QDesktopServices::openUrl(QUrl::fromLocalFile(OBSBasic::Get()->GetRecordFolder(clip)));
+	});
+
+	/* Show the menu on click without the drop-down arrow setMenu() would add */
+	connect(button, &QPushButton::clicked, this, [button, menu]() {
+		menu->exec(button->mapToGlobal(QPoint(0, button->height())));
+	});
+
+	button->setProperty("recordFolderClip", clip);
+	button->installEventFilter(this);
+}
+
+void OBSBasicControls::UpdateRecordFolderToolTip(QPushButton *button, bool clip)
+{
+	QString tip = QTStr(clip ? "Basic.Main.RecordFolder.ClipTip" : "Basic.Main.RecordFolder.StreamTip");
+	button->setToolTip(tip.arg(OBSBasic::Get()->GetRecordFolder(clip)));
+}
+
+bool OBSBasicControls::eventFilter(QObject *obj, QEvent *event)
+{
+	/* The folder can change from Settings too, so refresh right before showing */
+	if (event->type() == QEvent::ToolTip) {
+		QPushButton *button = qobject_cast<QPushButton *>(obj);
+		if (button)
+			UpdateRecordFolderToolTip(button, button->property("recordFolderClip").toBool());
+	}
+
+	return QFrame::eventFilter(obj, event);
+}
+
 void OBSBasicControls::RecordingStarted(bool pausable)
 {
-	setClasses(ui->recordButton, "state-active");
-	ui->recordButton->setText(QTStr("Basic.Main.StopRecording"));
+	bool clip = OBSBasic::Get()->RecordingIsClip();
+	activeRecordButton = clip ? ui->clipRecordButton : ui->recordButton;
+
+	setClasses(activeRecordButton, "state-active");
+	activeRecordButton->setText(QTStr("Basic.Main.StopRecording"));
+	(clip ? ui->recordButton : ui->clipRecordButton)->setEnabled(false);
+
+	/* Pause sits next to whichever record button is running */
+	QHBoxLayout *from = clip ? ui->recordingLayout : ui->clipRecordingLayout;
+	QHBoxLayout *to = clip ? ui->clipRecordingLayout : ui->recordingLayout;
+	from->removeWidget(ui->pauseRecordButton);
+	if (to->indexOf(ui->pauseRecordButton) == -1)
+		to->addWidget(ui->pauseRecordButton);
 
 	if (pausable) {
 		ui->pauseRecordButton->setVisible(pausable);
@@ -212,13 +280,21 @@ void OBSBasicControls::RecordingUnpaused()
 
 void OBSBasicControls::RecordingStopping()
 {
-	ui->recordButton->setText(QTStr("Basic.Main.StoppingRecording"));
+	QPushButton *button = activeRecordButton ? activeRecordButton.get() : ui->recordButton;
+	button->setText(QTStr("Basic.Main.StoppingRecording"));
 }
 
 void OBSBasicControls::RecordingStopped()
 {
+	activeRecordButton = nullptr;
+
 	setClasses(ui->recordButton, "");
-	ui->recordButton->setText(QTStr("Basic.Main.StartRecording"));
+	ui->recordButton->setText(QTStr("Basic.Main.RecordStream"));
+	ui->recordButton->setEnabled(true);
+
+	setClasses(ui->clipRecordButton, "");
+	ui->clipRecordButton->setText(QTStr("Basic.Main.RecordClip"));
+	ui->clipRecordButton->setEnabled(true);
 
 	ui->pauseRecordButton->setVisible(false);
 }

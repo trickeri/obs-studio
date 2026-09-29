@@ -131,6 +131,7 @@ QTabBar QToolButton {
 
 /* Primary Control Button Checked Coloring */
 #streamButton:!hover:!pressed.state-active,
+#clipRecordButton:!hover:!pressed.state-active,
 #recordButton:!hover:!pressed.state-active,
 #pauseRecordButton:!hover:!pressed.state-active,
 #replayBufferButton:!hover:!pressed.state-active,
@@ -143,6 +144,7 @@ QTabBar QToolButton {
 
 /* Primary Control Button Hover Coloring */
 #streamButton:hover:!pressed.state-active,
+#clipRecordButton:hover:!pressed.state-active,
 #recordButton:hover:!pressed.state-active,
 #pauseRecordButton:hover:!pressed.state-active,
 #replayBufferButton:hover:!pressed.state-active,
@@ -154,6 +156,7 @@ QTabBar QToolButton {
 
 /* Primary Control Button Checked + Pressed Coloring */
 #streamButton:pressed.state-active,
+#clipRecordButton:pressed.state-active,
 #recordButton:pressed.state-active,
 #pauseRecordButton:pressed.state-active,
 #replayBufferButton:pressed.state-active,

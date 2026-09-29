@@ -19,6 +19,14 @@ class OBSBasicControls : public QFrame {
 	QPointer<QAction> startStreamAction;
 	QPointer<QAction> stopStreamAction;
 
+	QPointer<QPushButton> activeRecordButton;
+
+	void SetupRecordFolderButton(QPushButton *button, bool clip);
+	void UpdateRecordFolderToolTip(QPushButton *button, bool clip);
+
+protected:
+	bool eventFilter(QObject *obj, QEvent *event) override;
+
 private slots:
 	void StreamingPreparing();
 	void StreamingStarting(bool broadcastAutoStart);
@@ -58,6 +66,7 @@ signals:
 	void BroadcastButtonClicked();
 	void RecordButtonClicked();
 	void PauseRecordButtonClicked();
+	void RecordClipButtonClicked();
 	void ReplayBufferButtonClicked();
 	void SaveReplayBufferButtonClicked();
 	void VirtualCamButtonClicked();

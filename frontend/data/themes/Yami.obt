@@ -1451,6 +1451,7 @@ QDoubleSpinBox::down-arrow {
 }
 
 #streamButton,
+#clipRecordButton,
 #recordButton,
 #replayBufferButton,
 #broadcastButton {
@@ -1458,6 +1459,8 @@ QDoubleSpinBox::down-arrow {
 }
 
 #pauseRecordButton,
+#streamFolderButton,
+#clipFolderButton,
 #saveReplayButton,
 #virtualCamConfigButton {
     padding: var(--padding_large) var(--padding_large);
@@ -1467,6 +1470,7 @@ QDoubleSpinBox::down-arrow {
 
 /* Primary Control Button Checked Coloring */
 #streamButton:!hover:!pressed.state-active,
+#clipRecordButton:!hover:!pressed.state-active,
 #recordButton:!hover:!pressed.state-active,
 #pauseRecordButton:!hover:!pressed.state-active,
 #replayBufferButton:!hover:!pressed.state-active,
@@ -1478,6 +1482,7 @@ QDoubleSpinBox::down-arrow {
 
 /* Primary Control Button Hover Coloring */
 #streamButton:hover:!pressed.state-active,
+#clipRecordButton:hover:!pressed.state-active,
 #recordButton:hover:!pressed.state-active,
 #pauseRecordButton:hover:!pressed.state-active,
 #replayBufferButton:!pressed.state-active,
