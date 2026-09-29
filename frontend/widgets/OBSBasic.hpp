@@ -992,6 +992,10 @@ private:
 	bool isRecordingPausable = false;
 	bool recordingPaused = false;
 
+	/* nuldrums: Record Clip starts into its own folder instead of the normal recording path */
+	bool pendingClipRecording = false;
+	bool recordingIsClip = false;
+
 	void AutoRemux(QString input, bool no_show = false);
 	void UpdateIsRecordingPausable();
 
@@ -1006,6 +1010,9 @@ private slots:
 
 	/* Record pause (pause/unpause) slot */
 	void RecordPauseToggled();
+
+	/* Record Clip action (start/stop into the clip folder) slot */
+	void RecordClipActionTriggered();
 
 public slots:
 	void StartRecording();
@@ -1022,6 +1029,12 @@ public slots:
 	void CheckDiskSpaceRemaining();
 
 	bool RecordingActive();
+
+public:
+	/* Record Stream uses the normal recording path; Record Clip has its own */
+	QString GetRecordFolder(bool clip);
+	void SetRecordFolder(bool clip, const QString &path);
+	inline bool RecordingIsClip() const { return recordingIsClip; }
 
 signals:
 	/* Recording signals */

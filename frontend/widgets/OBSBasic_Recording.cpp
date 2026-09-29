@@ -25,6 +25,7 @@
 #include <qt-wrappers.hpp>
 
 #include <QDesktopServices>
+#include <QScopeGuard>
 #include <QFileInfo>
 
 void OBSBasic::on_actionShow_Recordings_triggered()
@@ -106,12 +107,67 @@ void OBSBasic::AutoRemux(QString input, bool no_show)
 	remux->AutoRemux(input, output);
 }
 
+static void GetRecordPathKey(config_t *config, const char *&section, const char *&name)
+{
+	const char *mode = config_get_string(config, "Output", "Mode");
+
+	if (mode && strcmp(mode, "Advanced") == 0) {
+		const char *type = config_get_string(config, "AdvOut", "RecType");
+		section = "AdvOut";
+		name = type && strcmp(type, "FFmpeg") == 0 ? "FFFilePath" : "RecFilePath";
+	} else {
+		section = "SimpleOutput";
+		name = "FilePath";
+	}
+}
+
+QString OBSBasic::GetRecordFolder(bool clip)
+{
+	const char *section, *name;
+	GetRecordPathKey(Config(), section, name);
+	QString streamFolder = QT_UTF8(config_get_string(Config(), section, name));
+
+	if (!clip)
+		return streamFolder;
+
+	const char *clipFolder = config_get_string(Config(), "NulRecord", "ClipPath");
+	return clipFolder && *clipFolder ? QT_UTF8(clipFolder) : streamFolder;
+}
+
+void OBSBasic::SetRecordFolder(bool clip, const QString &path)
+{
+	if (clip) {
+		config_set_string(Config(), "NulRecord", "ClipPath", QT_TO_UTF8(path));
+	} else {
+		const char *section, *name;
+		GetRecordPathKey(Config(), section, name);
+		config_set_string(Config(), section, name, QT_TO_UTF8(path));
+	}
+
+	config_save_safe(Config(), "tmp", nullptr);
+}
+
 void OBSBasic::StartRecording()
 {
+	bool clip = pendingClipRecording;
+	pendingClipRecording = false;
+
 	if (outputHandler->RecordingActive())
 		return;
 	if (disableOutputsRef)
 		return;
+
+	/* Every path consumer reads the config at start time, so the clip folder
+	 * is swapped in for this start only and the stream folder put back after. */
+	const char *section, *name;
+	GetRecordPathKey(Config(), section, name);
+	std::string streamFolder = config_get_string(Config(), section, name) ?: "";
+	if (clip)
+		config_set_string(Config(), section, name, QT_TO_UTF8(GetRecordFolder(true)));
+	auto restoreFolder = qScopeGuard([&]() {
+		if (clip)
+			config_set_string(Config(), section, name, streamFolder.c_str());
+	});
 
 	if (!OutputPathValid()) {
 		OutputPathInvalidMessage();
@@ -127,6 +183,7 @@ void OBSBasic::StartRecording()
 
 	SaveProject();
 
+	recordingIsClip = clip;
 	outputHandler->StartRecording();
 }
 
@@ -261,6 +318,15 @@ void OBSBasic::RecordActionTriggered()
 
 		StartRecording();
 	}
+}
+
+void OBSBasic::RecordClipActionTriggered()
+{
+	if (!outputHandler->RecordingActive())
+		pendingClipRecording = true;
+
+	RecordActionTriggered();
+	pendingClipRecording = false;
 }
 
 bool OBSBasic::RecordingActive()
