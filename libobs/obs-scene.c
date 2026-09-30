@@ -1006,7 +1006,8 @@ static void scene_video_tick(void *data, float seconds)
 
 /* assumes video lock */
 static void update_transforms_and_prune_sources(obs_scene_t *scene, obs_scene_item_ptr_array_t *remove_items,
-						obs_sceneitem_t *group_sceneitem, bool scene_size_changed)
+						obs_sceneitem_t *group_sceneitem, bool scene_size_changed,
+						bool group_scene_resize)
 {
 	struct obs_scene_item *item = scene->first_item;
 	bool rebuild_group = group_sceneitem && os_atomic_load_bool(&group_sceneitem->update_group_resize);
@@ -1026,7 +1027,8 @@ static void update_transforms_and_prune_sources(obs_scene_t *scene, obs_scene_it
 			obs_scene_t *group_scene = item->source->context.data;
 
 			video_lock(group_scene);
-			update_transforms_and_prune_sources(group_scene, remove_items, item, scene_size_changed);
+			update_transforms_and_prune_sources(group_scene, remove_items, item, scene_size_changed,
+							    group_scene_resize);
 			video_unlock(group_scene);
 		}
 
@@ -1040,13 +1042,15 @@ static void update_transforms_and_prune_sources(obs_scene_t *scene, obs_scene_it
 	}
 
 	if (rebuild_group && group_sceneitem)
-		resize_group(group_sceneitem, scene_size_changed);
+		resize_group(group_sceneitem, group_scene_resize);
 }
 
-static inline bool scene_size_changed(obs_scene_t *scene)
+static inline bool scene_size_changed(obs_scene_t *scene, bool *initial)
 {
 	uint32_t width = scene_getwidth(scene);
 	uint32_t height = scene_getheight(scene);
+
+	*initial = !scene->last_width && !scene->last_height;
 
 	if (width == scene->last_width && height == scene->last_height)
 		return false;
@@ -1067,8 +1071,14 @@ static void scene_video_render(void *data, gs_effect_t *effect)
 	video_lock(scene);
 
 	if (!scene->is_group) {
-		bool size_changed = scene_size_changed(scene);
-		update_transforms_and_prune_sources(scene, &remove_items, NULL, size_changed);
+		/* nuldrums: the first render after load (last size 0x0) is not a real
+		 * canvas resize. Treating it as one made resize_group() re-base group
+		 * children without moving the group, so a group whose children were
+		 * still 0x0 (cameras not streaming yet) jumped on every launch. */
+		bool initial_size;
+		bool size_changed = scene_size_changed(scene, &initial_size);
+		update_transforms_and_prune_sources(scene, &remove_items, NULL, size_changed,
+						    size_changed && !initial_size);
 	}
 
 	gs_blend_state_push();
@@ -3491,6 +3501,8 @@ static void resize_group(obs_sceneitem_t *group, bool scene_resize)
 	if (os_atomic_load_long(&group->defer_group_resize) > 0)
 		return;
 
+	struct vec2 old_pos = group->pos;
+
 	if (!resize_scene_base(scene, &minv, &maxv, &scale))
 		return;
 
@@ -3521,6 +3533,25 @@ static void resize_group(obs_sceneitem_t *group, bool scene_resize)
 	os_atomic_set_bool(&group->update_group_resize, false);
 
 	update_item_transform(group, false);
+
+	/* nuldrums: trace group re-basing, which is what moves grouped items on
+	 * their own (e.g. the Cameras group resetting after a restart). Only
+	 * logged when the children actually get shifted. */
+	if (fabsf(minv.x) > 0.01f || fabsf(minv.y) > 0.01f) {
+		obs_scene_t *parent = group->parent;
+		blog(LOG_INFO,
+		     "[group-resize] '%s' in '%s': scene_resize=%d children shifted by (%.1f, %.1f), "
+		     "group pos (%.1f, %.1f) -> (%.1f, %.1f), group size %ux%u",
+		     obs_source_get_name(group->source), parent ? obs_source_get_name(parent->source) : "?",
+		     scene_resize, -minv.x, -minv.y, old_pos.x, old_pos.y, group->pos.x, group->pos.y, scene->cx,
+		     scene->cy);
+
+		for (obs_sceneitem_t *child = scene->first_item; child; child = child->next)
+			blog(LOG_INFO, "[group-resize]     child '%s': source %ux%u, pos (%.1f, %.1f), scale (%.3f, %.3f)",
+			     obs_source_get_name(child->source), obs_source_get_width(child->source),
+			     obs_source_get_height(child->source), child->pos.x, child->pos.y, child->scale.x,
+			     child->scale.y);
+	}
 }
 
 obs_sceneitem_t *obs_scene_add_group(obs_scene_t *scene, const char *name)
@@ -4134,7 +4165,7 @@ void obs_scene_prune_sources(obs_scene_t *scene)
 	da_init(remove_items);
 
 	video_lock(scene);
-	update_transforms_and_prune_sources(scene, &remove_items, NULL, false);
+	update_transforms_and_prune_sources(scene, &remove_items, NULL, false, false);
 	video_unlock(scene);
 
 	for (size_t i = 0; i < remove_items.num; i++)
