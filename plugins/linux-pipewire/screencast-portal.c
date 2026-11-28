@@ -57,7 +57,23 @@ struct screencast_portal_capture {
 
 	obs_pipewire *obs_pw;
 	obs_pipewire_stream *obs_pw_stream;
+
+	/* nuldrums fork: pending staggered-start timeout (see
+	 * init_screencast_capture); 0 when none. */
+	guint pending_start_source;
 };
+
+/* nuldrums fork: serialize concurrent screencast startups across all
+ * screen-capture sources. OBS creates every monitor/screen source at once, so
+ * without this each pipewire-screen-capture-source fires
+ * CreateSession/SelectSources/Start at the same instant and KWin/kpipewire
+ * cannot allocate that many zero-copy DMA-BUF buffers simultaneously
+ * ("Buffer allocation failed", PipeWire -32) -> black captures. We space the
+ * starts SCREENCAST_STAGGER_US apart so each stream allocates before the next
+ * begins; once allocated they coexist fine. This keeps the zero-copy DMA-BUF
+ * path (no extra CPU/VRAM) and only serializes the allocation moment. */
+#define SCREENCAST_STAGGER_US (500 * 1000)
+static gint64 screencast_next_start_us = 0;
 
 /* ------------------------------------------------- */
 
@@ -299,9 +315,19 @@ static void start(struct screencast_portal_capture *capture)
 	g_variant_builder_init(&builder, G_VARIANT_TYPE_VARDICT);
 	g_variant_builder_add(&builder, "{sv}", "handle_token", g_variant_new_string(request_token));
 
+	/* nuldrums fork: the screen-cast portal has no field for telling the
+	 * chooser dialog *which OBS source* it is for, and the xdg-desktop-portal
+	 * frontend strips unknown option keys (Start forwards an empty options
+	 * vardict). parent_window, however, is passed to the backend verbatim and
+	 * OBS otherwise leaves it empty, so we smuggle the source name through it
+	 * with a marker prefix. xdg-desktop-portal-kde-nuldrums parses the marker,
+	 * shows the name in the dialog title, and ignores it for window parenting. */
+	const char *source_name = obs_source_get_name(capture->source);
+	g_autofree char *parent_window = g_strdup_printf("obs-source-title:%s", source_name ? source_name : "");
+
 	g_dbus_proxy_call(get_screencast_portal_proxy(), "Start",
-			  g_variant_new("(osa{sv})", capture->session_handle, "", &builder), G_DBUS_CALL_FLAGS_NONE, -1,
-			  capture->cancellable, on_started_cb, NULL);
+			  g_variant_new("(osa{sv})", capture->session_handle, parent_window, &builder),
+			  G_DBUS_CALL_FLAGS_NONE, -1, capture->cancellable, on_started_cb, NULL);
 
 	bfree(request_token);
 	bfree(request_path);
@@ -450,10 +476,26 @@ static void create_session(struct screencast_portal_capture *capture)
 
 /* ------------------------------------------------- */
 
+static gboolean deferred_create_session_cb(gpointer user_data)
+{
+	struct screencast_portal_capture *capture = user_data;
+
+	capture->pending_start_source = 0;
+	create_session(capture);
+
+	return G_SOURCE_REMOVE;
+}
+
 static gboolean init_screencast_capture(struct screencast_portal_capture *capture)
 {
 	GDBusConnection *connection;
 	GDBusProxy *proxy;
+
+	/* Drop any start still queued from a previous init (e.g. reload). */
+	if (capture->pending_start_source) {
+		g_source_remove(capture->pending_start_source);
+		capture->pending_start_source = 0;
+	}
 
 	capture->cancellable = g_cancellable_new();
 	connection = portal_get_dbus_connection();
@@ -465,7 +507,21 @@ static gboolean init_screencast_capture(struct screencast_portal_capture *captur
 
 	blog(LOG_INFO, "PipeWire initialized");
 
-	create_session(capture);
+	/* nuldrums fork: stagger this start behind any other screencast sources
+	 * that are coming up at the same time (see SCREENCAST_STAGGER_US). A lone
+	 * source added later finds the shared next-start time already in the past
+	 * and starts immediately. */
+	gint64 now = g_get_monotonic_time();
+	gint64 start_at = now > screencast_next_start_us ? now : screencast_next_start_us;
+	screencast_next_start_us = start_at + SCREENCAST_STAGGER_US;
+
+	guint delay_ms = (guint)((start_at - now) / 1000);
+	if (delay_ms == 0) {
+		create_session(capture);
+	} else {
+		blog(LOG_INFO, "[pipewire] staggering screencast start by %u ms", delay_ms);
+		capture->pending_start_source = g_timeout_add(delay_ms, deferred_create_session_cb, capture);
+	}
 
 	return TRUE;
 }
@@ -559,6 +615,13 @@ static void screencast_portal_capture_destroy(void *data)
 
 	if (!capture)
 		return;
+
+	/* nuldrums fork: cancel a still-queued staggered start so its timeout
+	 * callback never runs against this freed capture. */
+	if (capture->pending_start_source) {
+		g_source_remove(capture->pending_start_source);
+		capture->pending_start_source = 0;
+	}
 
 	if (capture->session_handle) {
 		g_dbus_connection_call(portal_get_dbus_connection(), "org.freedesktop.portal.Desktop",
