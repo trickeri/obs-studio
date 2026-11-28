@@ -82,6 +82,7 @@ add_core_module(mac-capture PLATFORMS MACOS)
 add_core_module(mac-syphon PLATFORMS MACOS)
 add_core_module(mac-videotoolbox PLATFORMS MACOS)
 add_core_module(mac-virtualcam PLATFORMS MACOS)
+add_core_module(nul-stream-targets PLATFORMS LINUX)
 add_core_module(nul-voice-control PLATFORMS LINUX)
 add_core_module(nv-filters PLATFORMS WINDOWS)
 
